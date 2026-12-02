@@ -1,0 +1,28 @@
+# ArgoCD Application: стежить за папкою k8s/ у GitHub і підтримує кластер у такому самому стані.
+#     kubectl apply -f argocd/application.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: expense-api
+  namespace: argocd
+  # Під час видалення Application ArgoCD видаляє і всі створені ним ресурси
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  # Звідки брати манифести
+  source:
+    repoURL: https://github.com/ShadowArtik/MLOps.git
+    targetRevision: main
+    path: k8s
+
+  # Куди розгортати: той самий кластер, у якому працює ArgoCD
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: expense-api
+
+  syncPolicy:
+    automated:
+      prune: true      # видаляти з кластера ресурси, яких більше немає в Git
+      selfHeal: true   # повертати стан із Git, якщо хтось змінив кластер вручну

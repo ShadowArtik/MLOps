@@ -9,9 +9,13 @@ set -euo pipefail
 
 CLUSTER_NAME="kubeflow"
 KF_VERSION="v1.11.0"
+# Маніфести Kubeflow 1.11.0 вимагають саме kustomize 5.7.1: у 5.8.x змінилась обробка
+# replacements, і профіль користувача створюється з ім'ям "$(profile-name)" замість справжнього.
+KUSTOMIZE_VERSION="v5.7.1"
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MANIFESTS_DIR="$PROJECT_DIR/.cache/kubeflow-manifests"
+BIN_DIR="$PROJECT_DIR/.cache/bin"
 KIND_CONFIG="$PROJECT_DIR/cluster/kind-config.yaml"
 
 # Простори імен, у яких Kubeflow запускає свої поди (чекаємо, поки всі стануть Ready).
@@ -21,10 +25,37 @@ info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mПомилка:\033[0m %s\n' "$*" >&2; exit 1; }
 
 require_tools() {
-    for tool in docker kind kubectl kustomize git; do
+    for tool in docker kind kubectl git curl; do
         command -v "$tool" >/dev/null 2>&1 || fail "не знайдено '$tool'. Встановіть його і відкрийте новий термінал."
     done
     docker info >/dev/null 2>&1 || fail "Docker Engine не запущений. Запустіть Docker Desktop."
+}
+
+# Завантажує потрібну версію kustomize у .cache/bin (системна версія може бути несумісною).
+get_kustomize() {
+    local base="https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F$KUSTOMIZE_VERSION"
+    if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then   # Git Bash / MSYS2 на Windows
+        KUSTOMIZE="$BIN_DIR/kustomize.exe"
+        if [[ ! -x "$KUSTOMIZE" ]]; then
+            info "Завантаження kustomize $KUSTOMIZE_VERSION"
+            mkdir -p "$BIN_DIR"
+            curl -fsSL -o "$BIN_DIR/kustomize.zip" "$base/kustomize_${KUSTOMIZE_VERSION}_windows_amd64.zip"
+            if command -v unzip >/dev/null 2>&1; then
+                unzip -oq "$BIN_DIR/kustomize.zip" -d "$BIN_DIR"
+            else
+                powershell.exe -NoProfile -Command "Expand-Archive -Force '$(cygpath -w "$BIN_DIR/kustomize.zip")' '$(cygpath -w "$BIN_DIR")'"
+            fi
+            rm "$BIN_DIR/kustomize.zip"
+        fi
+    else
+        KUSTOMIZE="$BIN_DIR/kustomize"
+        if [[ ! -x "$KUSTOMIZE" ]]; then
+            info "Завантаження kustomize $KUSTOMIZE_VERSION"
+            mkdir -p "$BIN_DIR"
+            curl -fsSL "$base/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" | tar -xz -C "$BIN_DIR"
+        fi
+    fi
+    info "kustomize: $("$KUSTOMIZE" version)"
 }
 
 create_cluster() {
@@ -57,7 +88,7 @@ install_kubeflow() {
     # Перші спроби зазвичай частково невдалі: ресурси, що спираються на CRD або вебхуки
     # (cert-manager, Istio), не можна створити, поки ті не запрацюють. Тому застосовуємо в циклі.
     local attempt=1
-    while ! kustomize build example | kubectl apply --server-side --force-conflicts -f - >/dev/null; do
+    while ! "$KUSTOMIZE" build example | kubectl apply --server-side --force-conflicts -f - >/dev/null; do
         info "Спроба $attempt не вдалася повністю — повтор через 20 с"
         attempt=$((attempt + 1))
         sleep 20
@@ -102,6 +133,7 @@ case "${1:-}" in
         ;;
     "")
         require_tools
+        get_kustomize
         create_cluster
         download_manifests
         install_kubeflow

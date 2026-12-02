@@ -1,0 +1,22 @@
+# Точка входу для ArgoCD: він збирає манифести цієї папки через kustomize
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: expense-api
+
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+
+# ConfigMap з config.env. До імені додається хеш вмісту, тому після зміни налаштувань
+# Deployment отримує нове ім'я ConfigMap і перезапускає поди
+configMapGenerator:
+  - name: expense-api-config
+    envs:
+      - config.env
+
+# Тег образу. CI після збирання записує сюди хеш коміту
+images:
+  - name: ghcr.io/shadowartik/expense-api
+    newTag: latest

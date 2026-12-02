@@ -1,0 +1,5 @@
+# Окремий namespace для REST API, щоб не змішувати його з Kubeflow і ArgoCD
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: expense-api

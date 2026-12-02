@@ -1,0 +1,6 @@
+# Контекст збирання — весь репозиторій, тому передаємо в Docker лише потрібні файли
+*
+!api/requirements.txt
+!api/train.py
+!api/app.py
+!data/expenses.csv

@@ -26,5 +26,10 @@ COPY api/app.py .
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 USER 10001
 
+# Версія образу (CI передає хеш коміту через --build-arg), її показує /info.
+# Стоїть наприкінці, щоб зміна версії не скидала кеш попередніх шарів
+ARG APP_VERSION=local
+ENV APP_VERSION=${APP_VERSION}
+
 EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]

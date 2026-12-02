@@ -1,0 +1,12 @@
+# Копія репозиторію kubeflow/manifests, яку завантажує scripts/install-kubeflow.sh
+.cache/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# IDE
+.idea/
+*.iml
+*.log

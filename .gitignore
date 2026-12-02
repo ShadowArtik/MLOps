@@ -1,6 +1,9 @@
 # Копія репозиторію kubeflow/manifests, яку завантажує scripts/install-kubeflow.sh
 .cache/
 
+# Модель REST API навчається під час збирання Docker-образу, у репозиторій не потрапляє
+api/model/
+
 # Python
 __pycache__/
 *.pyc

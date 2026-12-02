@@ -91,7 +91,8 @@ jobs:
 
       - name: Update image tag in k8s/kustomization.yaml
         run: |
-          sed -i "s/^\(\s*newTag:\).*/\1 ${TAG}/" k8s/kustomization.yaml
+          # Тег у лапках: інакше хеш на кшталт 894e012 YAML прочитає як число 894·10^12
+          sed -i "s/^\(\s*newTag:\).*/\1 \"${TAG}\"/" k8s/kustomization.yaml
           git diff k8s/kustomization.yaml
 
       - name: Commit and push

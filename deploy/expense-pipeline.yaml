@@ -1,0 +1,521 @@
+# PIPELINE DEFINITION
+# Name: expense-category-pipeline
+# Description: Навчання та prediction категорії витрати за її описом (Expense Tracker).
+# Inputs:
+#    c: float [Default: 5.0]
+#    data_url: str [Default: 'https://raw.githubusercontent.com/ShadowArtik/MLOps/main/data/expenses.csv']
+#    git_sha: str [Default: 'local']
+#    min_accuracy: float [Default: 0.8]
+#    seed: int [Default: 42.0]
+#    test_size: float [Default: 0.25]
+#    texts: list [Default: ['Кава з круасаном', 'Таксі до вокзалу', 'Квитки на концерт', 'Сироп від кашлю', 'Оплата за інтернет', 'Продукти в Сільпо', 'Абонемент у басейн', 'Проїзний на метро']]
+components:
+  comp-condition-1:
+    dag:
+      tasks:
+        predict:
+          cachingOptions:
+            enableCache: true
+          componentRef:
+            name: comp-predict
+          inputs:
+            artifacts:
+              model:
+                componentInputArtifact: pipelinechannel--train-model-model
+            parameters:
+              texts:
+                componentInputParameter: pipelinechannel--texts
+          taskInfo:
+            name: predict
+    inputDefinitions:
+      artifacts:
+        pipelinechannel--train-model-model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+      parameters:
+        pipelinechannel--evaluate-model-Output:
+          parameterType: NUMBER_DOUBLE
+        pipelinechannel--min_accuracy:
+          parameterType: NUMBER_DOUBLE
+        pipelinechannel--texts:
+          parameterType: LIST
+  comp-evaluate-model:
+    executorLabel: exec-evaluate-model
+    inputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+        test:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        confusion:
+          artifactType:
+            schemaTitle: system.ClassificationMetrics
+            schemaVersion: 0.0.1
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+      parameters:
+        Output:
+          parameterType: NUMBER_DOUBLE
+  comp-load-data:
+    executorLabel: exec-load-data
+    inputDefinitions:
+      parameters:
+        data_url:
+          parameterType: STRING
+    outputDefinitions:
+      artifacts:
+        dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-predict:
+    executorLabel: exec-predict
+    inputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+      parameters:
+        texts:
+          parameterType: LIST
+    outputDefinitions:
+      artifacts:
+        predictions:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-split-data:
+    executorLabel: exec-split-data
+    inputDefinitions:
+      artifacts:
+        dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        seed:
+          parameterType: NUMBER_INTEGER
+        test_size:
+          parameterType: NUMBER_DOUBLE
+    outputDefinitions:
+      artifacts:
+        test:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        train:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-train-model:
+    executorLabel: exec-train-model
+    inputDefinitions:
+      artifacts:
+        train:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        c:
+          parameterType: NUMBER_DOUBLE
+    outputDefinitions:
+      artifacts:
+        model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-evaluate-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - evaluate_model
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas==2.2.3'\
+          \ 'scikit-learn==1.6.1'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.15.2' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef evaluate_model(\n    model: Input[Model],\n    test: Input[Dataset],\n\
+          \    metrics: Output[Metrics],\n    confusion: Output[ClassificationMetrics],\n\
+          ) -> float:\n    \"\"\"\u041E\u0446\u0456\u043D\u044E\u0454 \u043C\u043E\
+          \u0434\u0435\u043B\u044C \u043D\u0430 \u0442\u0435\u0441\u0442\u043E\u0432\
+          \u0456\u0439 \u0432\u0438\u0431\u0456\u0440\u0446\u0456; \u043F\u043E\u0432\
+          \u0435\u0440\u0442\u0430\u0454 accuracy \u0434\u043B\u044F \u0443\u043C\u043E\
+          \u0432\u043D\u043E\u0433\u043E \u043A\u0440\u043E\u043A\u0443.\"\"\"\n \
+          \   import pickle\n\n    import pandas as pd\n    from sklearn.metrics import\
+          \ accuracy_score, classification_report, confusion_matrix, f1_score\n\n\
+          \    with open(model.path, \"rb\") as f:\n        clf = pickle.load(f)\n\
+          \    df = pd.read_csv(test.path)\n    y_true = df[\"category\"]\n    y_pred\
+          \ = clf.predict(df[\"description\"])\n\n    accuracy = float(accuracy_score(y_true,\
+          \ y_pred))\n    f1 = float(f1_score(y_true, y_pred, average=\"macro\"))\n\
+          \    metrics.log_metric(\"accuracy\", round(accuracy, 4))\n    metrics.log_metric(\"\
+          f1_macro\", round(f1, 4))\n\n    labels = list(clf.classes_)\n    confusion.log_confusion_matrix(labels,\
+          \ confusion_matrix(y_true, y_pred, labels=labels).tolist())\n\n    print(classification_report(y_true,\
+          \ y_pred))\n    print(f\"accuracy = {accuracy:.4f}, f1_macro = {f1:.4f}\"\
+          )\n    return accuracy\n\n"
+        image: python:3.12-slim
+    exec-load-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - load_data
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas==2.2.3'\
+          \ 'scikit-learn==1.6.1'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.15.2' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef load_data(data_url: str, dataset: Output[Dataset]):\n    \"\"\
+          \"\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454 CSV \u0437\
+          \u0430 URL (\u0430\u0431\u043E \u0437 \u043B\u043E\u043A\u0430\u043B\u044C\
+          \u043D\u043E\u0433\u043E \u0448\u043B\u044F\u0445\u0443) \u0456 \u043F\u0435\
+          \u0440\u0435\u0432\u0456\u0440\u044F\u0454 \u0439\u043E\u0433\u043E \u0441\
+          \u0442\u0440\u0443\u043A\u0442\u0443\u0440\u0443.\"\"\"\n    import urllib.request\n\
+          \n    import pandas as pd\n\n    if data_url.startswith((\"http://\", \"\
+          https://\")):\n        urllib.request.urlretrieve(data_url, dataset.path)\n\
+          \    else:\n        with open(data_url, \"rb\") as src, open(dataset.path,\
+          \ \"wb\") as dst:\n            dst.write(src.read())\n\n    df = pd.read_csv(dataset.path)\n\
+          \    missing = {\"description\", \"category\"} - set(df.columns)\n    if\
+          \ missing:\n        raise ValueError(f\"\u0423 \u0434\u0430\u0442\u0430\u0441\
+          \u0435\u0442\u0456 \u043D\u0435\u043C\u0430\u0454 \u043A\u043E\u043B\u043E\
+          \u043D\u043E\u043A: {missing}\")\n    df = df.dropna(subset=[\"description\"\
+          , \"category\"])\n    # \u041E\u0434\u043D\u0430\u043A\u043E\u0432\u0456\
+          \ \u043E\u043F\u0438\u0441\u0438 (\u0431\u0435\u0437 \u0443\u0440\u0430\u0445\
+          \u0443\u0432\u0430\u043D\u043D\u044F \u0440\u0435\u0433\u0456\u0441\u0442\
+          \u0440\u0443) \u043B\u0438\u0448\u0430\u0454\u043C\u043E \u043E\u0434\u0438\
+          \u043D \u0440\u0430\u0437, \u0449\u043E\u0431 \u0442\u0435\u0441\u0442\u043E\
+          \u0432\u0430 \u0432\u0438\u0431\u0456\u0440\u043A\u0430\n    # \u043D\u0435\
+          \ \u043C\u0456\u0441\u0442\u0438\u043B\u0430 \u0444\u0440\u0430\u0437, \u044F\
+          \u043A\u0456 \u043C\u043E\u0434\u0435\u043B\u044C \u0443\u0436\u0435 \u0431\
+          \u0430\u0447\u0438\u043B\u0430 \u043F\u0456\u0434 \u0447\u0430\u0441 \u043D\
+          \u0430\u0432\u0447\u0430\u043D\u043D\u044F.\n    df = df[~df[\"description\"\
+          ].str.lower().duplicated()]\n    df.to_csv(dataset.path, index=False)\n\n\
+          \    dataset.metadata[\"rows\"] = len(df)\n    print(f\"\u0417\u0430\u0432\
+          \u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E {len(df)} \u0440\u044F\u0434\
+          \u043A\u0456\u0432 \u0437 {data_url}\")\n    print(df[\"category\"].value_counts().to_string())\n\
+          \n"
+        image: python:3.12-slim
+    exec-predict:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - predict
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas==2.2.3'\
+          \ 'scikit-learn==1.6.1'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.15.2' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef predict(model: Input[Model], texts: list, predictions: Output[Dataset]):\n\
+          \    \"\"\"Prediction: \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0456\u044F\
+          \ \u0442\u0430 \u0432\u043F\u0435\u0432\u043D\u0435\u043D\u0456\u0441\u0442\
+          \u044C \u043C\u043E\u0434\u0435\u043B\u0456 \u0434\u043B\u044F \u043A\u043E\
+          \u0436\u043D\u043E\u0433\u043E \u043D\u043E\u0432\u043E\u0433\u043E \u043E\
+          \u043F\u0438\u0441\u0443.\"\"\"\n    import pickle\n\n    import pandas\
+          \ as pd\n\n    with open(model.path, \"rb\") as f:\n        clf = pickle.load(f)\n\
+          \    proba = clf.predict_proba(texts)\n    result = pd.DataFrame({\n   \
+          \     \"description\": texts,\n        \"category\": clf.classes_[proba.argmax(axis=1)],\n\
+          \        \"confidence\": proba.max(axis=1).round(3),\n    })\n    result.to_csv(predictions.path,\
+          \ index=False)\n    print(result.to_string(index=False))\n\n"
+        image: python:3.12-slim
+    exec-split-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - split_data
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas==2.2.3'\
+          \ 'scikit-learn==1.6.1'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.15.2' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef split_data(\n    dataset: Input[Dataset],\n    test_size: float,\n\
+          \    seed: int,\n    train: Output[Dataset],\n    test: Output[Dataset],\n\
+          ):\n    \"\"\"\u0421\u0442\u0440\u0430\u0442\u0438\u0444\u0456\u043A\u043E\
+          \u0432\u0430\u043D\u0438\u0439 \u043F\u043E\u0434\u0456\u043B \u043D\u0430\
+          \ train/test, \u0449\u043E\u0431 \u0443\u0441\u0456 \u043A\u0430\u0442\u0435\
+          \u0433\u043E\u0440\u0456\u0457 \u0431\u0443\u043B\u0438 \u0432 \u043E\u0431\
+          \u043E\u0445 \u0432\u0438\u0431\u0456\u0440\u043A\u0430\u0445.\"\"\"\n \
+          \   import pandas as pd\n    from sklearn.model_selection import train_test_split\n\
+          \n    df = pd.read_csv(dataset.path)\n    train_df, test_df = train_test_split(\n\
+          \        df, test_size=test_size, random_state=seed, stratify=df[\"category\"\
+          ]\n    )\n    train_df.to_csv(train.path, index=False)\n    test_df.to_csv(test.path,\
+          \ index=False)\n    train.metadata[\"rows\"] = len(train_df)\n    test.metadata[\"\
+          rows\"] = len(test_df)\n    print(f\"Train: {len(train_df)} \u0440\u044F\
+          \u0434\u043A\u0456\u0432, test: {len(test_df)} \u0440\u044F\u0434\u043A\u0456\
+          \u0432\")\n\n"
+        image: python:3.12-slim
+    exec-train-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train_model
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas==2.2.3'\
+          \ 'scikit-learn==1.6.1'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.15.2' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train_model(train: Input[Dataset], c: float, model: Output[Model]):\n\
+          \    \"\"\"TF-IDF \u043F\u043E \u0441\u0438\u043C\u0432\u043E\u043B\u044C\
+          \u043D\u0438\u0445 n-\u0433\u0440\u0430\u043C\u0430\u0445 (\u0441\u0442\u0456\
+          \u0439\u043A\u0438\u0439 \u0434\u043E \u0432\u0456\u0434\u043C\u0456\u043D\
+          \u043A\u0456\u0432) + \u043B\u043E\u0433\u0456\u0441\u0442\u0438\u0447\u043D\
+          \u0430 \u0440\u0435\u0433\u0440\u0435\u0441\u0456\u044F.\"\"\"\n    import\
+          \ pickle\n\n    import pandas as pd\n    from sklearn.feature_extraction.text\
+          \ import TfidfVectorizer\n    from sklearn.linear_model import LogisticRegression\n\
+          \    from sklearn.pipeline import Pipeline\n\n    df = pd.read_csv(train.path)\n\
+          \    clf = Pipeline([\n        (\"tfidf\", TfidfVectorizer(analyzer=\"char_wb\"\
+          , ngram_range=(2, 4), lowercase=True)),\n        (\"logreg\", LogisticRegression(C=c,\
+          \ max_iter=1000)),\n    ])\n    clf.fit(df[\"description\"], df[\"category\"\
+          ])\n\n    with open(model.path, \"wb\") as f:\n        pickle.dump(clf,\
+          \ f)\n    model.metadata[\"framework\"] = \"scikit-learn\"\n    model.metadata[\"\
+          classes\"] = list(clf.classes_)\n    print(f\"\u041C\u043E\u0434\u0435\u043B\
+          \u044C \u043D\u0430\u0432\u0447\u0435\u043D\u0430 \u043D\u0430 {len(df)}\
+          \ \u043F\u0440\u0438\u043A\u043B\u0430\u0434\u0430\u0445, \u043A\u043B\u0430\
+          \u0441\u0438: {list(clf.classes_)}\")\n\n"
+        image: python:3.12-slim
+pipelineInfo:
+  description: "\u041D\u0430\u0432\u0447\u0430\u043D\u043D\u044F \u0442\u0430 prediction\
+    \ \u043A\u0430\u0442\u0435\u0433\u043E\u0440\u0456\u0457 \u0432\u0438\u0442\u0440\
+    \u0430\u0442\u0438 \u0437\u0430 \u0457\u0457 \u043E\u043F\u0438\u0441\u043E\u043C\
+    \ (Expense Tracker)."
+  name: expense-category-pipeline
+root:
+  dag:
+    tasks:
+      condition-1:
+        componentRef:
+          name: comp-condition-1
+        dependentTasks:
+        - evaluate-model
+        - train-model
+        inputs:
+          artifacts:
+            pipelinechannel--train-model-model:
+              taskOutputArtifact:
+                outputArtifactKey: model
+                producerTask: train-model
+          parameters:
+            pipelinechannel--evaluate-model-Output:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: evaluate-model
+            pipelinechannel--min_accuracy:
+              componentInputParameter: min_accuracy
+            pipelinechannel--texts:
+              componentInputParameter: texts
+        taskInfo:
+          name: accuracy-ok
+        triggerPolicy:
+          condition: inputs.parameter_values['pipelinechannel--evaluate-model-Output']
+            >= inputs.parameter_values['pipelinechannel--min_accuracy']
+      evaluate-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-evaluate-model
+        dependentTasks:
+        - split-data
+        - train-model
+        inputs:
+          artifacts:
+            model:
+              taskOutputArtifact:
+                outputArtifactKey: model
+                producerTask: train-model
+            test:
+              taskOutputArtifact:
+                outputArtifactKey: test
+                producerTask: split-data
+        taskInfo:
+          name: evaluate-model
+      load-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-load-data
+        inputs:
+          parameters:
+            data_url:
+              componentInputParameter: data_url
+        taskInfo:
+          name: load-data
+      split-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-split-data
+        dependentTasks:
+        - load-data
+        inputs:
+          artifacts:
+            dataset:
+              taskOutputArtifact:
+                outputArtifactKey: dataset
+                producerTask: load-data
+          parameters:
+            seed:
+              componentInputParameter: seed
+            test_size:
+              componentInputParameter: test_size
+        taskInfo:
+          name: split-data
+      train-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-train-model
+        dependentTasks:
+        - split-data
+        inputs:
+          artifacts:
+            train:
+              taskOutputArtifact:
+                outputArtifactKey: train
+                producerTask: split-data
+          parameters:
+            c:
+              componentInputParameter: c
+        taskInfo:
+          name: train-model
+  inputDefinitions:
+    parameters:
+      c:
+        defaultValue: 5.0
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      data_url:
+        defaultValue: https://raw.githubusercontent.com/ShadowArtik/MLOps/main/data/expenses.csv
+        isOptional: true
+        parameterType: STRING
+      git_sha:
+        defaultValue: local
+        isOptional: true
+        parameterType: STRING
+      min_accuracy:
+        defaultValue: 0.8
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      seed:
+        defaultValue: 42.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      test_size:
+        defaultValue: 0.25
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      texts:
+        defaultValue:
+        - "\u041A\u0430\u0432\u0430 \u0437 \u043A\u0440\u0443\u0430\u0441\u0430\u043D\
+          \u043E\u043C"
+        - "\u0422\u0430\u043A\u0441\u0456 \u0434\u043E \u0432\u043E\u043A\u0437\u0430\
+          \u043B\u0443"
+        - "\u041A\u0432\u0438\u0442\u043A\u0438 \u043D\u0430 \u043A\u043E\u043D\u0446\
+          \u0435\u0440\u0442"
+        - "\u0421\u0438\u0440\u043E\u043F \u0432\u0456\u0434 \u043A\u0430\u0448\u043B\
+          \u044E"
+        - "\u041E\u043F\u043B\u0430\u0442\u0430 \u0437\u0430 \u0456\u043D\u0442\u0435\
+          \u0440\u043D\u0435\u0442"
+        - "\u041F\u0440\u043E\u0434\u0443\u043A\u0442\u0438 \u0432 \u0421\u0456\u043B\
+          \u044C\u043F\u043E"
+        - "\u0410\u0431\u043E\u043D\u0435\u043C\u0435\u043D\u0442 \u0443 \u0431\u0430\
+          \u0441\u0435\u0439\u043D"
+        - "\u041F\u0440\u043E\u0457\u0437\u043D\u0438\u0439 \u043D\u0430 \u043C\u0435\
+          \u0442\u0440\u043E"
+        isOptional: true
+        parameterType: LIST
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.15.2

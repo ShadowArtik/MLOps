@@ -19,4 +19,4 @@ configMapGenerator:
 # Тег образу. CI після збирання записує сюди хеш коміту
 images:
   - name: ghcr.io/shadowartik/expense-api
-    newTag: latest
+    newTag: 894e012

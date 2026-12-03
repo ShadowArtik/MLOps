@@ -7,7 +7,7 @@
   4. evaluate_model – рахує accuracy / F1 і матрицю помилок на тестовій вибірці;
   5. predict        – якщо accuracy >= min_accuracy, передбачає категорії для нових описів.
 
-Компіляція в YAML (цей файл завантажується в Kubeflow і синхронізується ArgoCD):
+Компіляція в YAML (цей файл завантажується в Kubeflow вручну; CI компілює його і зберігає як артефакт):
     py -3.12 pipeline/expense_pipeline.py
 """
 import locale

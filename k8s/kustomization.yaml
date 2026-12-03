@@ -1,4 +1,4 @@
-# Точка входу для ArgoCD: він збирає манифести цієї папки через kustomize
+# Точка входу для ArgoCD: він збирає маніфести цієї папки через kustomize
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 

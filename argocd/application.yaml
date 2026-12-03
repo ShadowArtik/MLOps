@@ -11,7 +11,7 @@ metadata:
 spec:
   project: default
 
-  # Звідки брати манифести
+  # Звідки брати маніфести
   source:
     repoURL: https://github.com/ShadowArtik/MLOps.git
     targetRevision: main
